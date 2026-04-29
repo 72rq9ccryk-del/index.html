@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"/>
+<title>OVERLOAD – Gym Tracker</title>
+
+<!-- PWA Meta -->
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="OVERLOAD"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="theme-color" content="#0a0a0c"/>
+<meta name="description" content="Science-based progressive overload gym tracker"/>
+
+<!-- PWA Manifest inline -->
+<link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22OVERLOAD+Gym+Tracker%22%2C%22short_name%22%3A%22OVERLOAD%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%230a0a0c%22%2C%22theme_color%22%3A%22%230a0a0c%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22data%3Aimage%2Fsvg%2Bxml%2C%253Csvg+xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'+viewBox%3D'0+0+512+512'%253E%253Crect+width%3D'512'+height%3D'512'+rx%3D'80'+fill%3D'%230a0a0c'%2F%253E%253Ctext+x%3D'50%25'+y%3D'55%25'+text-anchor%3D'middle'+dominant-baseline%3D'middle'+font-family%3D'Arial'+font-weight%3D'bold'+font-size%3D'220'+fill%3D'%23e8ff3e'%253E%F0%9F%8F%8B%253C%2Ftext%253E%253C%2Fsvg%253E%22%2C%22sizes%22%3A%22512x512%22%2C%22type%22%3A%22image%2Fsvg%2Bxml%22%7D%5D%7D"/>
+
+<!-- Apple Touch Icon (inline SVG as data URI) -->
+<link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='80' fill='%230a0a0c'/><text x='50%25' y='55%25' text-anchor='middle' dominant-baseline='middle' font-size='260' fill='%23e8ff3e'>🏋️</text></svg>"/>
+
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet"/>
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body,#root{width:100%;height:100%;background:#0a0a0c;overscroll-behavior:none}
+body{overflow-x:hidden;-webkit-font-smoothing:antialiased}
+input[type=number]::-webkit-inner-spin-button,
+input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none}
+input[type=number]{-moz-appearance:textfield}
+select option{background:#1a1a22;color:#f0f0f5}
+::-webkit-scrollbar{width:0;background:transparent}
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback } = React;
+
+/* ─── CONSTANTS ─── */
+const DAY_TYPE   = {0:"rest",1:"push",2:"pull",3:"legs",4:"rest",5:"upper",6:"lower"};
+const WEEK_LBL   = ["SUN","MON","TUE","WED","THU","FRI","SAT"];
+const WEEK_TYPES = ["rest","push","pull","legs","rest","upper","lower"];
+
+const META = {
+  push:  {label:"PUSH", full:"PUSH DAY",   sub:"Chest · Shoulders · Triceps",         accent:"#e8ff3e",dim:"rgba(232,255,62,0.09)",border:"rgba(232,255,62,0.3)"},
+  pull:  {label:"PULL", full:"PULL DAY",   sub:"Back · Biceps · Rear Delts",          accent:"#3ee8ff",dim:"rgba(62,232,255,0.09)", border:"rgba(62,232,255,0.3)"},
+  legs:  {label:"LEGS", full:"LEGS DAY",   sub:"Quads · Hamstrings · Glutes · Calves",accent:"#ff5c3e",dim:"rgba(255,92,62,0.09)",  border:"rgba(255,92,62,0.3)"},
+  upper: {label:"UPPER",full:"UPPER BODY", sub:"Chest · Back · Shoulders · Arms",     accent:"#e8ff3e",dim:"rgba(232,255,62,0.07)",border:"rgba(232,255,62,0.2)"},
+  lower: {label:"LOWER",full:"LOWER BODY", sub:"Quads · Hamstrings · Glutes · Core",  accent:"#ff5c3e",dim:"rgba(255,92,62,0.07)",  border:"rgba(255,92,62,0.2)"},
+  rest:  {label:"REST", full:"REST DAY",   sub:"Recovery · Stretch · Sleep 8–9 hrs",  accent:"#6b7280",dim:"rgba(107,114,128,0.07)",border:"rgba(107,114,128,0.2)"},
+};
+const TTYPE = {
+  Strength:    {bg:"rgba(255,92,62,0.15)",  color:"#ff5c3e"},
+  Hypertrophy: {bg:"rgba(232,255,62,0.15)", color:"#e8ff3e"},
+  Pump:        {bg:"rgba(62,232,255,0.1)",  color:"#3ee8ff"},
+  Core:        {bg:"rgba(160,160,180,0.1)", color:"#9ca3af"},
+};
+
+/* ─── EXERCISE DATA ─── */
+const EX = {
+  push:[
+    {id:"bench",   name:"Barbell Bench Press",      target:"4 × 6–8",    type:"Strength",    muscle:"Chest",
+     tips:["Grip slightly wider than shoulders","Touch mid-chest — don't bounce the bar","Drive bar up and slightly back toward face","Small natural arch, feet flat on floor","Big breath + full brace before every rep"],
+     yt:"https://www.youtube.com/results?search_query=bench+press+perfect+form+tutorial"},
+    {id:"incline", name:"Incline Dumbbell Press",   target:"3 × 10–12",  type:"Hypertrophy", muscle:"Upper Chest",
+     tips:["Set bench 30–45° — NOT higher","Let dumbbells go wide at bottom for stretch","Squeeze chest, arc them together at top","2–3s controlled lowering phase","The stretch at the bottom drives upper chest growth"],
+     yt:"https://www.youtube.com/results?search_query=incline+dumbbell+press+upper+chest+form"},
+    {id:"ohp",     name:"Overhead Press (BB/DB)",   target:"4 × 6–8",    type:"Strength",    muscle:"Shoulders",
+     tips:["Bar at upper-chest/chin level to start","Press straight up — push head THROUGH at top","Full elbow lockout + squeeze traps at peak","Core braced hard to protect lower back","Elbows slightly in front, not flared wide"],
+     yt:"https://www.youtube.com/results?search_query=overhead+press+perfect+form+shoulders"},
+    {id:"lateral", name:"Lateral Raises",            target:"3 × 15–20",  type:"Hypertrophy", muscle:"Side Delts",
+     tips:["Slight 5–10° forward lean for better hit","Lead with your ELBOWS, not your wrists","Raise to just above shoulder height","Pinky slightly higher than thumb at top","No swinging — strict form beats heavy weight"],
+     yt:"https://www.youtube.com/results?search_query=lateral+raises+side+deltoid+perfect+form"},
+    {id:"tripush", name:"Tricep Pushdowns (Cable)",  target:"3 × 12–15",  type:"Pump",        muscle:"Triceps",
+     tips:["Elbows PINNED to sides — don't let them flare","Full lockout at the bottom, squeeze hard","Slight forward lean from hips for leverage","Slow on the way up — 2–3 seconds","Never slam the weight — control throughout"],
+     yt:"https://www.youtube.com/results?search_query=cable+tricep+pushdown+perfect+form"},
+    {id:"fly",     name:"Cable Fly / Pec Deck",      target:"3 × 12–15",  type:"Pump",        muscle:"Chest",
+     tips:["Full chest STRETCH at the start — take your time","Arc like you're hugging a big barrel","Keep slight elbow bend — never fully straight","Squeeze pecs hard at peak contraction","3s out, 1s in — the stretch drives the growth"],
+     yt:"https://www.youtube.com/results?search_query=cable+chest+fly+pec+deck+perfect+form"},
+  ],
+  pull:[
+    {id:"deadlift",name:"Conventional Deadlift",    target:"4 × 4–6",    type:"Strength",    muscle:"Full Back",
+     tips:["Bar over mid-foot, shins nearly touching","Proud chest — flat back at all times","Engage lats: imagine 'protecting your armpits'","Push the FLOOR away — don't just yank up","Huge brace: fill belly with air before each rep","Bar drags close to shins & thighs all the way"],
+     yt:"https://www.youtube.com/results?search_query=how+to+deadlift+perfect+form+beginners"},
+    {id:"row",     name:"Barbell / DB Row",          target:"4 × 6–8",    type:"Strength",    muscle:"Mid Back",
+     tips:["Hinge to ~45° and keep back flat throughout","Drive elbows back and toward your hips","Squeeze shoulder blades at the top","Full stretch at bottom — let weight hang","No jerking — no momentum cheating"],
+     yt:"https://www.youtube.com/results?search_query=barbell+row+perfect+form+back+thickness"},
+    {id:"pulldown",name:"Lat Pulldown (Wide Grip)",  target:"3 × 10–12",  type:"Hypertrophy", muscle:"Lats",
+     tips:["Slight 10–15° lean back, chest up tall","Pull bar to your UPPER CHEST — not your face","Think: drive elbows DOWN to your hips","Full stretch at top each rep — don't skip it","Control the weight up — no jerking"],
+     yt:"https://www.youtube.com/results?search_query=lat+pulldown+perfect+form+v+taper"},
+    {id:"facepull",name:"Face Pulls",                target:"3 × 15–20",  type:"Hypertrophy", muscle:"Rear Delts",
+     tips:["Cable at face height or slightly above","Rope attachment — thumbs pointing up","Pull to your FOREHEAD, not your chin","At the end: pull rope apart + external rotate wrists","Always light weight — this is a health exercise"],
+     yt:"https://www.youtube.com/results?search_query=face+pulls+perfect+form+rear+delt"},
+    {id:"bbcurl",  name:"Barbell / Hammer Curls",    target:"3 × 10–12",  type:"Pump",        muscle:"Biceps",
+     tips:["Elbows ANCHORED at sides — don't move them","Full arm extension at the bottom every rep","Supinate (rotate palms out) at the top","Hold the peak contraction for 1 second","If you're swinging, the weight is too heavy"],
+     yt:"https://www.youtube.com/results?search_query=barbell+curl+biceps+perfect+form"},
+    {id:"inclcurl",name:"Incline Dumbbell Curl",     target:"2 × 12–15",  type:"Pump",        muscle:"Biceps Long Head",
+     tips:["Bench at 45–60° so arms hang completely free","The STRETCH at the bottom is the whole point","3–4s lowering phase — this is where growth happens","Don't rush — the stretch beats the curl","Full arm hang before starting each rep"],
+     yt:"https://www.youtube.com/results?search_query=incline+dumbbell+curl+bicep+long+head"},
+  ],
+  legs:[
+    {id:"squat",   name:"Barbell Back Squat",        target:"4 × 5–7",    type:"Strength",    muscle:"Quads + Glutes",
+     tips:["Feet shoulder-width, toes 15–30° out","Break parallel — hip crease below knee level","Push knees OUT in direction of your toes","360° brace + big breath before each rep","Lead with your chest on the way up"],
+     yt:"https://www.youtube.com/results?search_query=barbell+back+squat+perfect+form+beginners"},
+    {id:"rdl",     name:"Romanian Deadlift (RDL)",   target:"3 × 8–10",   type:"Strength",    muscle:"Hamstrings + Glutes",
+     tips:["Push hips BACK — this is a hinge, not a squat","Bar drags close to your legs the whole way","You should feel a deep hamstring STRETCH","Slight knee bend always — never locked out","Neutral spine — no rounding your lower back"],
+     yt:"https://www.youtube.com/results?search_query=romanian+deadlift+perfect+form+hamstrings"},
+    {id:"legpress",name:"Leg Press",                 target:"3 × 12–15",  type:"Hypertrophy", muscle:"Quads",
+     tips:["Feet shoulder-width on the mid-platform","Lower until knees reach ~90°","Keep lower back pressed into the seat","Stop just short of full knee lockout","Knees caving? Push them out against your elbows"],
+     yt:"https://www.youtube.com/results?search_query=leg+press+machine+perfect+form+quads"},
+    {id:"legcurl", name:"Leg Curl (Lying / Seated)", target:"3 × 12–15",  type:"Hypertrophy", muscle:"Hamstrings",
+     tips:["Fully extend legs before starting each rep","Squeeze hamstrings HARD at peak contraction","Don't let hips rise on the lying version","2–3s lowering phase for maximum tension","Toes pulled toward you for better hamstring stretch"],
+     yt:"https://www.youtube.com/results?search_query=leg+curl+machine+perfect+form+hamstrings"},
+    {id:"calf1",   name:"Standing Calf Raises",      target:"4 × 15–20",  type:"Pump",        muscle:"Calves (Gastro)",
+     tips:["Go as LOW as possible at the bottom","1–2s PAUSE at the very bottom — this is critical","Rise fully onto balls of feet, hold at top","Calves need slow deliberate reps to actually grow","Toes forward for even development"],
+     yt:"https://www.youtube.com/results?search_query=standing+calf+raises+perfect+form"},
+    {id:"bss",     name:"Bulgarian Split Squat",     target:"3 × 10 each",type:"Hypertrophy", muscle:"Quads + Glutes",
+     tips:["Back foot elevated on bench, front foot far forward","Upright torso = more quad; lean forward = more glute","Don't let the front knee cave inward","Lower until back knee nearly touches the floor","Master bodyweight form before adding any load"],
+     yt:"https://www.youtube.com/results?search_query=bulgarian+split+squat+perfect+form"},
+  ],
+  upper:[
+    {id:"dbbench", name:"Dumbbell Bench Press",      target:"4 × 10–12",  type:"Hypertrophy", muscle:"Chest",
+     tips:["More ROM than barbell — take full advantage","Feel the full chest stretch at the bottom","Arc them together slightly at the top","2–3s lowering phase for maximum tension","Don't bounce at the bottom — full control"],
+     yt:"https://www.youtube.com/results?search_query=dumbbell+bench+press+perfect+form+chest"},
+    {id:"cabrow",  name:"Seated Cable Row",          target:"4 × 10–12",  type:"Hypertrophy", muscle:"Mid Back",
+     tips:["Sit tall, chest up throughout entire set","Pull handle to belly button","Squeeze shoulder blades together at the peak","Lean slightly forward at start for lat stretch","Only your arms move — no rocking body"],
+     yt:"https://www.youtube.com/results?search_query=seated+cable+row+perfect+form+back"},
+    {id:"dbpress", name:"DB Shoulder Press",         target:"3 × 10–12",  type:"Hypertrophy", muscle:"Shoulders",
+     tips:["Dumbbells at ear level, elbows at 90°","Press up and arc slightly inward at top","Stop just short of lockout — keep tension","Core braced, don't arch your lower back","2–3s lowering phase for control"],
+     yt:"https://www.youtube.com/results?search_query=dumbbell+shoulder+press+perfect+form"},
+    {id:"triover", name:"Tricep Overhead Extension", target:"3 × 12–15",  type:"Pump",        muscle:"Triceps Long Head",
+     tips:["Hits the LONG HEAD — the biggest part of the tricep","Keep elbows pointing FORWARD, not flared out","Lower weight as far behind head as possible","Core braced to prevent lower back arching","EZ bar, two-hand DB, or cable rope all work"],
+     yt:"https://www.youtube.com/results?search_query=tricep+overhead+extension+long+head+form"},
+    {id:"ezcurl",  name:"EZ Bar / DB Curl",          target:"3 × 12–15",  type:"Pump",        muscle:"Biceps",
+     tips:["EZ bar reduces wrist strain vs straight bar","Elbows anchored at sides throughout the set","Full arm extension at the bottom every rep","Supinate wrists at the top of the movement","2–3s slow lowering — the eccentric builds mass"],
+     yt:"https://www.youtube.com/results?search_query=ez+bar+curl+perfect+form+biceps"},
+    {id:"pullups", name:"Pull-Ups / Assisted",       target:"3 × max 6–12",type:"Hypertrophy",muscle:"Lats",
+     tips:["Start from a true dead hang — full extension","Depress shoulder blades BEFORE pulling","Drive elbows DOWN toward your hips","Get chin clearly over the bar at the top","Use assisted machine or bands if needed — no shame"],
+     yt:"https://www.youtube.com/results?search_query=pull+ups+perfect+form+beginners+tutorial"},
+  ],
+  lower:[
+    {id:"hack",    name:"Hack / Goblet Squat",       target:"4 × 10–12",  type:"Hypertrophy", muscle:"Quads",
+     tips:["More upright torso = more quad activation","Feet shoulder-width or slightly narrower","Go as deep as comfortably possible","Don't bounce at the bottom — control","Goblet: hold DB at chest, squat slow and deep"],
+     yt:"https://www.youtube.com/results?search_query=hack+squat+goblet+squat+perfect+form+quads"},
+    {id:"nordic",  name:"Nordic Curls / Leg Curl",   target:"3 × 10–12",  type:"Hypertrophy", muscle:"Hamstrings",
+     tips:["Nordic curls = the best hamstring exercise","Partner holds ankles, slowly lower forward","The lowering (eccentric) phase IS the exercise","Catch yourself with hands at the very bottom","Use leg curl machine if Nordic is too hard yet"],
+     yt:"https://www.youtube.com/results?search_query=nordic+hamstring+curl+tutorial+eccentric"},
+    {id:"hipthrust",name:"Hip Thrusts (BB/DB)",      target:"3 × 12–15",  type:"Hypertrophy", muscle:"Glutes",
+     tips:["Shoulders on bench, bar in hip crease + pad","Position feet so shins are vertical at the top","Drive through HEELS — not your toes","Full hip extension, squeeze glutes HARD at top","1–2s hold at the peak for maximum activation"],
+     yt:"https://www.youtube.com/results?search_query=hip+thrust+barbell+perfect+form+glutes"},
+    {id:"legext",  name:"Leg Extension",             target:"3 × 15–20",  type:"Pump",        muscle:"Quads VMO",
+     tips:["Set pad just above your ankles","Squeeze quads HARD at full extension — hold 1s","Light-moderate weight only (this is a finisher)","Toes slightly inward to hit inner quad more","2–3s lowering phase for the eccentric"],
+     yt:"https://www.youtube.com/results?search_query=leg+extension+machine+perfect+form+VMO"},
+    {id:"calf2",   name:"Seated Calf Raises",        target:"4 × 15–20",  type:"Pump",        muscle:"Soleus Inner Calf",
+     tips:["Hits the SOLEUS — a different muscle from standing","Full stretch at the bottom is non-negotiable","1–2s pause at the very bottom","Rise fully and squeeze at the top","Slow, deliberate reps — calves need them"],
+     yt:"https://www.youtube.com/results?search_query=seated+calf+raises+perfect+form+soleus"},
+    {id:"plank",   name:"Plank / Ab Wheel",          target:"3 × 30–45s", type:"Core",        muscle:"Core",
+     tips:["Elbows directly under your shoulders","Body in a straight line — no hip sagging","Brace abs as if about to get punched","Squeeze glutes too — full body tension","Ab wheel: kneel first, then progress to standing"],
+     yt:"https://www.youtube.com/results?search_query=plank+ab+wheel+perfect+form+core"},
+  ],
+};
+
+/* ─── HELPERS ─── */
+const todayStr = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+};
+const fmtDate = s => {
+  try {
+    const d = new Date(s + "T12:00:00");
+    return d.toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"});
+  } catch(e) { return s; }
+};
+const getAllEx = () => Object.values(EX).flat();
+const getExById = id => getAllEx().find(e => e.id === id);
+const getPrev = (allW, exId, beforeDate) => {
+  const dates = Object.keys(allW).filter(d => d < beforeDate).sort().reverse();
+  for (const d of dates) {
+    const sets = allW[d]?.sets?.[exId];
+    if (sets && sets.length > 0) return { date:d, sets };
+  }
+  return null;
+};
+const getChartData = (allW, exId) =>
+  Object.keys(allW).sort().map(d => {
+    const sets = allW[d]?.sets?.[exId];
+    if (!sets || !sets.length) return null;
+    const maxW = Math.max(...sets.map(s => parseFloat(s.w) || 0));
+    if (!maxW) return null;
+    return { date: fmtDate(d), weight: maxW };
+  }).filter(Boolean);
+
+const LS_KEY = "overload_gym_v3";
+const loadData = () => {
+  try { const r = localStorage.getItem(LS_KEY); return r ? JSON.parse(r) : {}; }
+  catch(e) { return {}; }
+};
+const saveData = data => {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(data)); } catch(e) {}
+};
+
+/* ═══════════════════════════ APP ═══════════════════════════ */
+function App() {
+  const todayDOW = new Date().getDay();
+  const dateKey  = todayStr();
+  const [tab,       setTab]      = useState("today");
+  const [selDay,    setSelDay]   = useState(todayDOW);
+  const [allW,      setAllW]     = useState({});
+  const [todaySets, setTdSets]   = useState({});
+  const [expanded,  setExpanded] = useState(null);
+  const [tipsFor,   setTipsFor]  = useState(null);
+  const [progEx,    setProgEx]   = useState("bench");
+  const [toast,     setToast]    = useState(null);
+  const [installPrompt, setInstallPrompt] = useState(null);
+  const toastRef = useRef(null);
+
+  /* ── load ── */
+  useEffect(() => {
+    const d = loadData();
+    setAllW(d);
+    if (d[dateKey]?.sets) setTdSets(d[dateKey].sets);
+  }, []);
+
+  /* ── save ── */
+  useEffect(() => {
+    const merged = { ...allW, [dateKey]: { type: DAY_TYPE[todayDOW], sets: todaySets } };
+    saveData(merged);
+    setAllW(merged);
+  }, [todaySets]);
+
+  /* ── install prompt ── */
+  useEffect(() => {
+    const handler = e => { e.preventDefault(); setInstallPrompt(e); };
+    window.addEventListener("beforeinstallprompt", handler);
+    return () => window.removeEventListener("beforeinstallprompt", handler);
+  }, []);
+
+  const showToast = msg => {
+    setToast(msg);
+    clearTimeout(toastRef.current);
+    toastRef.current = setTimeout(() => setToast(null), 2000);
+  };
+
+  const addSet = (exId, w, r) => {
+    if (!w || !r) return;
+    setTdSets(prev => ({ ...prev, [exId]: [...(prev[exId]||[]), {w, r}] }));
+    showToast("Set logged ✓");
+  };
+  const removeSet = (exId, idx) => {
+    setTdSets(prev => ({ ...prev, [exId]: prev[exId].filter((_,i) => i!==idx) }));
+    showToast("Set removed");
+  };
+
+  const wType   = DAY_TYPE[selDay] || "rest";
+  const exList  = EX[wType] || [];
+  const meta    = META[wType];
+  const isTday  = selDay === todayDOW;
+  const merged  = { ...allW, [dateKey]: { type: DAY_TYPE[todayDOW], sets: todaySets } };
+
+  return (
+    <div style={{background:"#0a0a0c",minHeight:"100vh",color:"#f0f0f5",fontFamily:"DM Sans,sans-serif",
+      paddingBottom:72,paddingTop:"env(safe-area-inset-top)",position:"relative",overflowX:"hidden"}}>
+
+      {/* HEADER */}
+      <div style={{background:"rgba(10,10,12,0.97)",backdropFilter:"blur(16px)",
+        position:"sticky",top:0,zIndex:100,borderBottom:"1px solid rgba(255,255,255,0.06)",
+        padding:"12px 16px 10px",paddingTop:"calc(12px + env(safe-area-inset-top))"}}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",maxWidth:600,margin:"0 auto"}}>
+          <div>
+            <div style={{fontFamily:"Bebas Neue",fontSize:24,letterSpacing:2,color:"#e8ff3e",lineHeight:1}}>OVERLOAD</div>
+            <div style={{fontSize:9,color:"#6b7280",letterSpacing:1.5,textTransform:"uppercase"}}>Progressive Tracker</div>
+          </div>
+          <div style={{textAlign:"right"}}>
+            {installPrompt && (
+              <button onClick={() => { installPrompt.prompt(); setInstallPrompt(null); }}
+                style={{background:"rgba(232,255,62,0.12)",border:"1px solid rgba(232,255,62,0.3)",
+                  color:"#e8ff3e",borderRadius:8,padding:"5px 10px",cursor:"pointer",
+                  fontSize:11,fontFamily:"Space Mono",letterSpacing:0.5,marginBottom:4,display:"block",marginLeft:"auto"}}>
+                📱 Add to Home
+              </button>
+            )}
+            <div style={{fontFamily:"Space Mono",fontSize:12,color:"#f0f0f5"}}>
+              {new Date().toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"})}
+            </div>
+            <div style={{fontSize:10,color:META[DAY_TYPE[todayDOW]]?.accent||"#6b7280",fontFamily:"Space Mono"}}>
+              {META[DAY_TYPE[todayDOW]]?.label} ← today
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* TOAST */}
+      {toast && (
+        <div style={{position:"fixed",top:72,left:"50%",transform:"translateX(-50%)",
+          background:"#1a1a22",border:"1px solid rgba(232,255,62,0.4)",color:"#e8ff3e",
+          padding:"8px 20px",borderRadius:20,fontSize:13,fontWeight:600,zIndex:999,
+          whiteSpace:"nowrap",fontFamily:"Space Mono",boxShadow:"0 4px 24px rgba(0,0,0,0.6)"}}>
+          {toast}
+        </div>
+      )}
+
+      {/* iOS install hint (shown once) */}
+      <IOSHint />
+
+      {/* MAIN CONTENT */}
+      <div style={{maxWidth:620,margin:"0 auto"}}>
+        {tab==="today"    && <TodayView selDay={selDay} setSelDay={setSelDay} wType={wType} meta={meta} exList={exList} isTday={isTday} todaySets={todaySets} allW={merged} dateKey={dateKey} expanded={expanded} setExpanded={setExpanded} tipsFor={tipsFor} setTipsFor={setTipsFor} addSet={addSet} removeSet={removeSet} todayDOW={todayDOW} />}
+        {tab==="history"  && <HistoryView allW={merged} />}
+        {tab==="progress" && <ProgressView allW={merged} progEx={progEx} setProgEx={setProgEx} />}
+      </div>
+
+      {/* BOTTOM NAV */}
+      <div style={{position:"fixed",bottom:0,left:0,right:0,
+        background:"rgba(10,10,12,0.97)",backdropFilter:"blur(16px)",
+        borderTop:"1px solid rgba(255,255,255,0.07)",
+        display:"flex",justifyContent:"space-around",
+        padding:"8px 0",paddingBottom:"calc(8px + env(safe-area-inset-bottom))",zIndex:200}}>
+        {[{id:"today",icon:"🏋️",label:"Workout"},{id:"history",icon:"📅",label:"History"},{id:"progress",icon:"📈",label:"Progress"}].map(t => (
+          <button key={t.id} onClick={() => setTab(t.id)}
+            style={{background:"none",border:"none",cursor:"pointer",
+              display:"flex",flexDirection:"column",alignItems:"center",gap:2,
+              padding:"4px 24px",opacity:tab===t.id?1:0.4,transition:"opacity 0.2s"}}>
+            <span style={{fontSize:22}}>{t.icon}</span>
+            <span style={{fontFamily:"Space Mono",fontSize:9,letterSpacing:1,
+              color:tab===t.id?"#e8ff3e":"#f0f0f5",textTransform:"uppercase"}}>{t.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* TIPS MODAL */}
+      {tipsFor && (() => {
+        const ex = getExById(tipsFor);
+        if (!ex) return null;
+        return (
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.88)",zIndex:500,
+            display:"flex",alignItems:"flex-end",justifyContent:"center"}}
+            onClick={() => setTipsFor(null)}>
+            <div style={{background:"#111116",borderRadius:"20px 20px 0 0",padding:20,
+              width:"100%",maxWidth:620,borderTop:`2px solid ${meta.accent}`,
+              maxHeight:"82vh",overflowY:"auto",
+              paddingBottom:"calc(20px + env(safe-area-inset-bottom))"}}
+              onClick={e => e.stopPropagation()}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:16}}>
+                <div>
+                  <div style={{fontFamily:"Bebas Neue",fontSize:26,letterSpacing:1,lineHeight:1}}>{ex.name}</div>
+                  <div style={{fontSize:12,color:"#6b7280",marginTop:4}}>Perfect Form Guide · {ex.type}</div>
+                </div>
+                <button onClick={() => setTipsFor(null)}
+                  style={{background:"rgba(255,255,255,0.07)",border:"none",color:"#f0f0f5",
+                    width:34,height:34,borderRadius:8,cursor:"pointer",fontSize:16,
+                    display:"flex",alignItems:"center",justifyContent:"center"}}>✕</button>
+              </div>
+              <div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:20}}>
+                {ex.tips.map((tip,i) => (
+                  <div key={i} style={{display:"flex",gap:12,alignItems:"flex-start",
+                    background:"rgba(255,255,255,0.03)",borderRadius:10,padding:"10px 14px"}}>
+                    <span style={{color:"#e8ff3e",fontFamily:"Bebas Neue",fontSize:20,minWidth:20,lineHeight:1.3}}>{i+1}</span>
+                    <span style={{fontSize:14,color:"#d1d5db",lineHeight:1.6}}>{tip}</span>
+                  </div>
+                ))}
+              </div>
+              <a href={ex.yt} target="_blank" rel="noopener noreferrer"
+                style={{display:"flex",alignItems:"center",gap:10,
+                  background:"rgba(255,0,0,0.1)",border:"1px solid rgba(255,0,0,0.3)",
+                  borderRadius:12,padding:"12px 16px",textDecoration:"none",
+                  color:"#f0f0f5",fontSize:14,fontWeight:600}}>
+                <span style={{fontSize:22}}>▶</span>
+                <span>Best Form Tutorial on YouTube</span>
+                <span style={{marginLeft:"auto",fontSize:10,color:"#6b7280",fontFamily:"Space Mono"}}>OPEN →</span>
+              </a>
+            </div>
+          </div>
+        );
+      })()}
+    </div>
+  );
+}
+
+/* ─── iOS INSTALL HINT ─── */
+function IOSHint() {
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const isSA  = window.navigator.standalone;
+  const [shown, setShown] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  useEffect(() => {
+    const d = localStorage.getItem("ios_hint_dismissed");
+    if (!d) setShown(true);
+  }, []);
+  if (!isIOS || isSA || !shown || dismissed) return null;
+  return (
+    <div style={{background:"rgba(232,255,62,0.08)",border:"1px solid rgba(232,255,62,0.25)",
+      margin:"10px 16px",borderRadius:12,padding:"10px 14px",
+      display:"flex",alignItems:"flex-start",gap:10,fontSize:12,color:"#d1d5db"}}>
+      <span style={{fontSize:18,flexShrink:0}}>📱</span>
+      <div style={{flex:1}}>
+        <strong style={{color:"#e8ff3e",fontSize:13}}>Install as an App!</strong>
+        <div style={{marginTop:2,lineHeight:1.6}}>Tap the <strong>Share</strong> button (📤) at the bottom of Safari, then <strong>"Add to Home Screen"</strong> for a full app experience.</div>
+      </div>
+      <button onClick={() => { setDismissed(true); localStorage.setItem("ios_hint_dismissed","1"); }}
+        style={{background:"none",border:"none",color:"#6b7280",cursor:"pointer",fontSize:18,flexShrink:0}}>✕</button>
+    </div>
+  );
+}
+
+/* ═══════════════════════════ TODAY VIEW ═══════════════════════════ */
+function TodayView({ selDay, setSelDay, wType, meta, exList, isTday, todaySets, allW, dateKey, expanded, setExpanded, tipsFor, setTipsFor, addSet, removeSet, todayDOW }) {
+  const isRest = wType === "rest";
+  return (
+    <div style={{padding:"0 14px"}}>
+      {/* Day Picker */}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:4,margin:"14px 0"}}>
+        {WEEK_LBL.map((d,i) => {
+          const t = WEEK_TYPES[i];
+          const m = META[t];
+          const isSel = i === selDay;
+          const isTod = i === todayDOW;
+          return (
+            <button key={i} onClick={() => setSelDay(i)}
+              style={{background:isSel?m.dim:"rgba(255,255,255,0.03)",
+                border:isSel?`1px solid ${m.border}`:"1px solid rgba(255,255,255,0.06)",
+                borderRadius:10,padding:"7px 3px",cursor:"pointer",transition:"all 0.2s"}}>
+              <div style={{fontFamily:"Space Mono",fontSize:7,color:isSel?m.accent:"#4b5563",letterSpacing:0.5,textTransform:"uppercase"}}>{d}</div>
+              <div style={{fontFamily:"Bebas Neue",fontSize:10,color:isSel?m.accent:"#6b7280",marginTop:2}}>{t.slice(0,3).toUpperCase()}</div>
+              {isTod && <div style={{width:4,height:4,borderRadius:"50%",background:"#e8ff3e",margin:"3px auto 0"}}/>}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Banner */}
+      <div style={{background:`linear-gradient(135deg, ${meta.dim} 0%, rgba(17,17,22,0.7) 70%)`,
+        border:`1px solid ${meta.border}`,borderRadius:16,padding:"18px 18px 14px",
+        marginBottom:18,position:"relative",overflow:"hidden"}}>
+        <div style={{position:"absolute",right:-8,top:-6,fontFamily:"Bebas Neue",fontSize:72,
+          color:`${meta.accent}07`,letterSpacing:4,userSelect:"none",pointerEvents:"none"}}>{meta.label}</div>
+        <div style={{fontFamily:"Space Mono",fontSize:9,letterSpacing:2,color:meta.accent,textTransform:"uppercase",marginBottom:5}}>
+          {isTday ? "TODAY'S WORKOUT" : `${WEEK_LBL[selDay]}'S WORKOUT`}
+        </div>
+        <div style={{fontFamily:"Bebas Neue",fontSize:34,color:meta.accent,lineHeight:1,letterSpacing:1}}>{meta.full}</div>
+        <div style={{fontSize:12,color:"#9ca3af",marginTop:3}}>{meta.sub}</div>
+        {!isRest && (
+          <div style={{display:"flex",gap:6,marginTop:10,flexWrap:"wrap"}}>
+            <span style={{fontFamily:"Space Mono",fontSize:9,background:"rgba(255,255,255,0.05)",border:"1px solid rgba(255,255,255,0.1)",borderRadius:20,padding:"3px 9px",color:"#9ca3af"}}>{exList.length} exercises</span>
+            <span style={{fontFamily:"Space Mono",fontSize:9,background:"rgba(255,255,255,0.05)",border:"1px solid rgba(255,255,255,0.1)",borderRadius:20,padding:"3px 9px",color:"#9ca3af"}}>~60 min</span>
+            <span style={{fontFamily:"Space Mono",fontSize:9,background:meta.dim,border:`1px solid ${meta.border}`,borderRadius:20,padding:"3px 9px",color:meta.accent}}>2× / week</span>
+          </div>
+        )}
+      </div>
+
+      {/* Rest Day */}
+      {isRest && (
+        <div style={{background:"rgba(255,255,255,0.02)",border:"1px solid rgba(255,255,255,0.07)",
+          borderRadius:16,padding:28,textAlign:"center",marginBottom:16}}>
+          <div style={{fontSize:44,marginBottom:10}}>😴</div>
+          <div style={{fontFamily:"Bebas Neue",fontSize:26,color:"#9ca3af",marginBottom:8}}>RECOVERY DAY</div>
+          <div style={{fontSize:13,color:"#6b7280",lineHeight:1.8}}>
+            This is when your muscles actually grow.<br/>
+            Light walk · Stretch · Foam roll<br/>
+            <strong style={{color:"#e8ff3e"}}>Priority: Sleep 8–9 hours tonight 💤</strong>
+          </div>
+        </div>
+      )}
+
+      {/* Exercises */}
+      {!isRest && exList.map(ex => (
+        <ExCard key={ex.id} ex={ex} meta={meta}
+          sets={todaySets[ex.id]||[]}
+          prev={getPrev(allW, ex.id, dateKey)}
+          isOpen={expanded===ex.id}
+          onToggle={() => setExpanded(expanded===ex.id ? null : ex.id)}
+          onTips={() => setTipsFor(ex.id)}
+          onAdd={(w,r) => addSet(ex.id, w, r)}
+          onDel={i => removeSet(ex.id, i)}
+          isTday={isTday}
+        />
+      ))}
+
+      {!isRest && isTday && Object.values(todaySets).some(s => s.length > 0) && (
+        <div style={{background:"rgba(232,255,62,0.04)",border:"1px solid rgba(232,255,62,0.18)",
+          borderRadius:12,padding:"12px 14px",margin:"12px 0 6px",fontSize:12,color:"#9ca3af",textAlign:"center"}}>
+          ✅ <strong style={{color:"#e8ff3e"}}>Auto-saved!</strong> Your sets are stored on this device.
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════ EXERCISE CARD ═══════════════════════════ */
+function ExCard({ ex, meta, sets, prev, isOpen, onToggle, onTips, onAdd, onDel, isTday }) {
+  const [wt, setWt] = useState("");
+  const [rp, setRp] = useState("");
+  const ts = TTYPE[ex.type] || TTYPE.Pump;
+  const maxPrev = prev ? Math.max(...prev.sets.map(s => parseFloat(s.w)||0)) : null;
+  const maxCurr = sets.length ? Math.max(...sets.map(s => parseFloat(s.w)||0)) : null;
+  const isPR = maxPrev!==null && maxCurr!==null && maxCurr > maxPrev;
+
+  const handleAdd = () => {
+    if (!wt.trim() || !rp.trim()) return;
+    onAdd(wt.trim(), rp.trim());
+    setWt(""); setRp("");
+  };
+
+  return (
+    <div style={{background:"#111116",border:`1px solid ${isOpen?meta.border:"rgba(255,255,255,0.07)"}`,
+      borderRadius:16,marginBottom:10,overflow:"hidden",transition:"border-color 0.25s"}}>
+      {/* Header */}
+      <div onClick={onToggle} style={{padding:"13px 14px",display:"flex",alignItems:"center",gap:10,
+        cursor:"pointer",background:isOpen?meta.dim:"transparent",transition:"background 0.25s"}}>
+        <div style={{flex:1,minWidth:0}}>
+          <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+            <span style={{fontWeight:700,fontSize:14,color:"#f0f0f5",lineHeight:1.3}}>{ex.name}</span>
+            {isPR && <span style={{fontSize:9,fontFamily:"Space Mono",background:"rgba(232,255,62,0.2)",
+              color:"#e8ff3e",border:"1px solid rgba(232,255,62,0.4)",borderRadius:20,padding:"1px 7px"}}>🔥 PR!</span>}
+          </div>
+          <div style={{display:"flex",gap:6,marginTop:5,flexWrap:"wrap",alignItems:"center"}}>
+            <span style={{fontFamily:"Space Mono",fontSize:9,...ts,borderRadius:5,padding:"2px 6px"}}>{ex.type}</span>
+            <span style={{fontSize:11,color:"#6b7280"}}>{ex.muscle}</span>
+            <span style={{fontSize:11,color:meta.accent,fontFamily:"Space Mono",fontWeight:700}}>{ex.target}</span>
+          </div>
+          {prev && (
+            <div style={{fontSize:10,color:"#4b5563",marginTop:3,display:"flex",gap:4,flexWrap:"wrap",alignItems:"center"}}>
+              <span style={{color:"#374151"}}>Prev:</span>
+              {prev.sets.slice(0,3).map((s,i) => <span key={i} style={{color:"#6b7280"}}>{s.w}×{s.r}</span>)}
+              {prev.sets.length>3 && <span style={{color:"#374151"}}>+{prev.sets.length-3}</span>}
+            </div>
+          )}
+        </div>
+        <div style={{display:"flex",flexDirection:"column",alignItems:"flex-end",gap:5,flexShrink:0}}>
+          {sets.length>0 && <div style={{fontFamily:"Space Mono",fontSize:10,color:"#e8ff3e",fontWeight:700}}>{sets.length}s ✓</div>}
+          <div style={{color:"#6b7280",fontSize:16,transition:"transform 0.25s",transform:isOpen?"rotate(180deg)":"rotate(0)"}}>▾</div>
+        </div>
+      </div>
+
+      {/* Body */}
+      {isOpen && (
+        <div style={{borderTop:"1px solid rgba(255,255,255,0.05)",padding:"12px 14px"}}>
+          {/* Prev session */}
+          {prev && (
+            <div style={{background:"rgba(255,255,255,0.03)",border:"1px solid rgba(255,255,255,0.06)",
+              borderRadius:10,padding:"10px 12px",marginBottom:12}}>
+              <div style={{fontFamily:"Space Mono",fontSize:8,letterSpacing:1.5,color:"#6b7280",
+                textTransform:"uppercase",marginBottom:7}}>🎯 Beat Last ({fmtDate(prev.date)})</div>
+              <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>
+                {prev.sets.map((s,i) => (
+                  <div key={i} style={{background:"rgba(255,255,255,0.05)",borderRadius:7,padding:"4px 9px",
+                    fontSize:12,fontFamily:"Space Mono",color:"#9ca3af"}}>{s.w}<span style={{color:"#4b5563"}}>kg</span>×{s.r}</div>
+                ))}
+              </div>
+              {maxPrev && <div style={{fontSize:11,color:"#4b5563",marginTop:7}}>Top weight: <strong style={{color:"#9ca3af"}}>{maxPrev}kg</strong> — beat it today!</div>}
+            </div>
+          )}
+
+          {/* Current sets */}
+          {sets.length > 0 && (
+            <div style={{marginBottom:12}}>
+              <div style={{fontFamily:"Space Mono",fontSize:8,letterSpacing:1.5,color:"#6b7280",textTransform:"uppercase",marginBottom:7}}>THIS SESSION</div>
+              <div style={{display:"flex",flexDirection:"column",gap:4}}>
+                {sets.map((s,i) => {
+                  const isNewPR = isPR && parseFloat(s.w) > (maxPrev||0);
+                  return (
+                    <div key={i} style={{display:"flex",alignItems:"center",gap:8,
+                      background:isNewPR?"rgba(232,255,62,0.05)":"rgba(255,255,255,0.03)",
+                      borderRadius:8,padding:"8px 10px",
+                      border:isNewPR?"1px solid rgba(232,255,62,0.2)":"1px solid transparent"}}>
+                      <span style={{fontFamily:"Space Mono",fontSize:10,color:"#6b7280",minWidth:18}}>S{i+1}</span>
+                      <span style={{fontFamily:"Space Mono",fontSize:13,color:"#f0f0f5",flex:1}}>
+                        {s.w} <span style={{color:"#6b7280",fontSize:11}}>kg</span> × {s.r} <span style={{color:"#6b7280",fontSize:11}}>reps</span>
+                      </span>
+                      {isNewPR && <span style={{fontSize:12}}>🔥</span>}
+                      {isTday && (
+                        <button onClick={() => onDel(i)}
+                          style={{background:"rgba(255,92,62,0.1)",border:"1px solid rgba(255,92,62,0.2)",
+                            color:"#ff5c3e",borderRadius:6,width:26,height:26,cursor:"pointer",
+                            fontSize:13,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>✕</button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Add set */}
+          {isTday && (
+            <div style={{background:"rgba(255,255,255,0.02)",border:"1px solid rgba(255,255,255,0.07)",
+              borderRadius:12,padding:"11px 12px",marginBottom:12}}>
+              <div style={{fontFamily:"Space Mono",fontSize:8,letterSpacing:1.5,color:"#6b7280",textTransform:"uppercase",marginBottom:9}}>+ LOG A SET</div>
+              <div style={{display:"flex",gap:7,alignItems:"flex-end"}}>
+                <div style={{flex:1}}>
+                  <div style={{fontSize:10,color:"#6b7280",marginBottom:4,letterSpacing:0.5}}>WEIGHT (kg)</div>
+                  <input type="number" inputMode="decimal" value={wt} onChange={e => setWt(e.target.value)}
+                    placeholder="e.g. 60"
+                    onKeyDown={e => { if(e.key==="Enter") document.getElementById(`rp-${ex.id}`)?.focus(); }}
+                    style={{width:"100%",background:"rgba(255,255,255,0.06)",border:"1px solid rgba(255,255,255,0.12)",
+                      borderRadius:9,padding:"10px 11px",color:"#f0f0f5",fontSize:16,
+                      fontFamily:"Space Mono",outline:"none"}}/>
+                </div>
+                <div style={{flex:1}}>
+                  <div style={{fontSize:10,color:"#6b7280",marginBottom:4,letterSpacing:0.5}}>REPS</div>
+                  <input id={`rp-${ex.id}`} type="number" inputMode="numeric" value={rp} onChange={e => setRp(e.target.value)}
+                    placeholder="e.g. 8"
+                    onKeyDown={e => { if(e.key==="Enter") handleAdd(); }}
+                    style={{width:"100%",background:"rgba(255,255,255,0.06)",border:"1px solid rgba(255,255,255,0.12)",
+                      borderRadius:9,padding:"10px 11px",color:"#f0f0f5",fontSize:16,
+                      fontFamily:"Space Mono",outline:"none"}}/>
+                </div>
+                <button onClick={handleAdd}
+                  style={{background:"#e8ff3e",color:"#0a0a0c",border:"none",borderRadius:9,
+                    padding:"10px 14px",fontWeight:800,fontSize:18,cursor:"pointer",
+                    fontFamily:"Bebas Neue",letterSpacing:1,flexShrink:0,height:42}}>ADD</button>
+              </div>
+            </div>
+          )}
+
+          {/* Tips + YT */}
+          <div style={{display:"flex",gap:7}}>
+            <button onClick={onTips}
+              style={{flex:1,background:"rgba(255,255,255,0.04)",border:"1px solid rgba(255,255,255,0.09)",
+                borderRadius:10,padding:"10px 10px",color:"#f0f0f5",cursor:"pointer",
+                fontSize:12,fontWeight:600,display:"flex",alignItems:"center",gap:6,justifyContent:"center"}}>
+              <span>💡</span> Form Tips
+            </button>
+            <a href={ex.yt} target="_blank" rel="noopener noreferrer"
+              style={{flex:1,background:"rgba(255,0,0,0.08)",border:"1px solid rgba(255,0,0,0.2)",
+                borderRadius:10,padding:"10px 10px",color:"#f0f0f5",textDecoration:"none",
+                fontSize:12,fontWeight:600,display:"flex",alignItems:"center",gap:6,justifyContent:"center"}}>
+              <span>▶</span> YouTube
+            </a>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════ HISTORY VIEW ═══════════════════════════ */
+function HistoryView({ allW }) {
+  const [open, setOpen] = useState(null);
+  const dates = Object.keys(allW).sort().reverse().filter(d => {
+    const w = allW[d];
+    return w?.sets && Object.values(w.sets).some(s => s.length > 0);
+  });
+
+  if (!dates.length) return (
+    <div style={{padding:"48px 20px",textAlign:"center"}}>
+      <div style={{fontSize:44,marginBottom:12}}>📭</div>
+      <div style={{fontFamily:"Bebas Neue",fontSize:26,color:"#6b7280",marginBottom:8}}>NO WORKOUTS YET</div>
+      <div style={{fontSize:13,color:"#4b5563"}}>Log your first workout in the Workout tab!</div>
+    </div>
+  );
+
+  const totalSessions = dates.length;
+  const totalSets = dates.reduce((acc, d) => acc + Object.values(allW[d]?.sets||{}).reduce((a,s) => a+s.length, 0), 0);
+
+  return (
+    <div style={{padding:"14px"}}>
+      <div style={{fontFamily:"Bebas Neue",fontSize:34,letterSpacing:1,marginBottom:3}}>HISTORY</div>
+      <div style={{display:"flex",gap:10,marginBottom:18}}>
+        {[{v:totalSessions,l:"Sessions"},{v:totalSets,l:"Total Sets"}].map(s => (
+          <div key={s.l} style={{background:"#111116",border:"1px solid rgba(255,255,255,0.07)",borderRadius:12,padding:"10px 14px",flex:1,textAlign:"center"}}>
+            <div style={{fontFamily:"Bebas Neue",fontSize:28,color:"#e8ff3e",lineHeight:1}}>{s.v}</div>
+            <div style={{fontSize:10,color:"#6b7280",letterSpacing:0.5,marginTop:2}}>{s.l}</div>
+          </div>
+        ))}
+      </div>
+      {dates.map(d => {
+        const w = allW[d];
+        const m = META[w.type||"rest"];
+        const ts = Object.values(w.sets||{}).reduce((a,s) => a+s.length, 0);
+        const ec = Object.values(w.sets||{}).filter(s => s.length>0).length;
+        const isO = open===d;
+        return (
+          <div key={d} style={{background:"#111116",border:`1px solid ${isO?m.border:"rgba(255,255,255,0.07)"}`,
+            borderRadius:14,marginBottom:9,overflow:"hidden",transition:"border-color 0.2s"}}>
+            <div onClick={() => setOpen(isO?null:d)}
+              style={{padding:"13px 14px",display:"flex",alignItems:"center",gap:12,cursor:"pointer"}}>
+              <div style={{background:m.dim,border:`1px solid ${m.border}`,borderRadius:9,
+                padding:"5px 10px",textAlign:"center",minWidth:50}}>
+                <div style={{fontFamily:"Bebas Neue",fontSize:17,color:m.accent,lineHeight:1}}>{m.label}</div>
+              </div>
+              <div style={{flex:1}}>
+                <div style={{fontWeight:700,fontSize:14}}>{fmtDate(d)}</div>
+                <div style={{fontSize:11,color:"#6b7280",marginTop:2}}>{ec} exercises · {ts} sets</div>
+              </div>
+              <div style={{color:"#6b7280",transition:"transform 0.2s",transform:isO?"rotate(180deg)":"rotate(0)"}}>▾</div>
+            </div>
+            {isO && (
+              <div style={{borderTop:"1px solid rgba(255,255,255,0.04)",padding:"10px 14px"}}>
+                {Object.entries(w.sets||{}).filter(([,s]) => s.length>0).map(([exId, sets]) => {
+                  const ex = getExById(exId);
+                  if (!ex) return null;
+                  const mxW = Math.max(...sets.map(s => parseFloat(s.w)||0));
+                  return (
+                    <div key={exId} style={{marginBottom:9}}>
+                      <div style={{fontSize:13,fontWeight:600,marginBottom:5}}>{ex.name}</div>
+                      <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>
+                        {sets.map((s,i) => (
+                          <div key={i} style={{fontFamily:"Space Mono",fontSize:11,
+                            background:"rgba(255,255,255,0.04)",border:"1px solid rgba(255,255,255,0.06)",
+                            borderRadius:5,padding:"3px 8px",color:"#9ca3af"}}>{s.w}kg×{s.r}</div>
+                        ))}
+                        <div style={{fontFamily:"Space Mono",fontSize:11,background:m.dim,
+                          border:`1px solid ${m.border}`,borderRadius:5,padding:"3px 8px",color:m.accent}}>
+                          top:{mxW}kg
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ═══════════════════════════ PROGRESS VIEW ═══════════════════════════ */
+function ProgressView({ allW, progEx, setProgEx }) {
+  const data  = getChartData(allW, progEx);
+  const ex    = getExById(progEx);
+  const hasD  = data.length > 0;
+  const maxW  = hasD ? Math.max(...data.map(d=>d.weight)) : 0;
+  const minW  = hasD ? Math.min(...data.map(d=>d.weight)) : 0;
+  const first = hasD ? data[0].weight : 0;
+  const diff  = hasD && data.length > 1 ? (maxW - first).toFixed(1) : null;
+
+  /* simple SVG chart */
+  const chartW = 340, chartH = 160, pad = {t:12,r:12,b:28,l:36};
+  const innerW = chartW - pad.l - pad.r;
+  const innerH = chartH - pad.t - pad.b;
+  const yMin = Math.max(0, minW - 5), yMax = maxW + 5;
+  const xScale = i => data.length < 2 ? innerW/2 : (i/(data.length-1)) * innerW;
+  const yScale = v => innerH - ((v - yMin) / (yMax - yMin)) * innerH;
+  const pts = data.map((d,i) => `${xScale(i).toFixed(1)},${yScale(d.weight).toFixed(1)}`).join(" ");
+
+  return (
+    <div style={{padding:"14px"}}>
+      <div style={{fontFamily:"Bebas Neue",fontSize:34,letterSpacing:1,marginBottom:3}}>PROGRESS</div>
+      <div style={{fontSize:12,color:"#6b7280",marginBottom:18}}>Track your progressive overload over time</div>
+
+      {/* Selector */}
+      <div style={{marginBottom:18}}>
+        <div style={{fontFamily:"Space Mono",fontSize:8,letterSpacing:2,color:"#6b7280",textTransform:"uppercase",marginBottom:7}}>SELECT EXERCISE</div>
+        <select value={progEx} onChange={e => setProgEx(e.target.value)}
+          style={{width:"100%",background:"#1a1a22",border:"1px solid rgba(255,255,255,0.1)",
+            borderRadius:10,padding:"11px 14px",color:"#f0f0f5",fontSize:14,
+            fontFamily:"DM Sans",outline:"none",cursor:"pointer",appearance:"none",WebkitAppearance:"none"}}>
+          {Object.entries(EX).map(([type, exs]) => (
+            <optgroup key={type} label={`── ${META[type].label} DAY ──`}>
+              {exs.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+            </optgroup>
+          ))}
+        </select>
+      </div>
+
+      {/* Stats */}
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:9,marginBottom:18}}>
+        {[
+          {l:"Best",  v:hasD?`${maxW}kg`:"—",  c:"#e8ff3e"},
+          {l:"Sessions",v:data.length,           c:"#3ee8ff"},
+          {l:"Gained", v:diff?`+${diff}kg`:"—",  c:"#ff5c3e"},
+        ].map(s => (
+          <div key={s.l} style={{background:"#111116",border:"1px solid rgba(255,255,255,0.07)",borderRadius:12,padding:"11px",textAlign:"center"}}>
+            <div style={{fontFamily:"Bebas Neue",fontSize:22,color:s.c,lineHeight:1}}>{s.v}</div>
+            <div style={{fontSize:9,color:"#6b7280",letterSpacing:0.5,marginTop:3,textTransform:"uppercase"}}>{s.l}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Chart */}
+      <div style={{background:"#111116",border:"1px solid rgba(255,255,255,0.07)",borderRadius:16,padding:"16px 12px 12px",marginBottom:14,overflowX:"auto"}}>
+        <div style={{fontWeight:700,fontSize:14,marginBottom:3,paddingLeft:4}}>{ex?.name}</div>
+        <div style={{fontSize:11,color:"#6b7280",marginBottom:12,paddingLeft:4}}>Max weight per session (kg)</div>
+        {!hasD ? (
+          <div style={{textAlign:"center",padding:"28px 0",color:"#4b5563"}}>
+            <div style={{fontSize:30,marginBottom:8}}>📊</div>
+            <div style={{fontSize:13}}>No data yet.<br/>Log sets to see your chart!</div>
+          </div>
+        ) : (
+          <svg viewBox={`0 0 ${chartW} ${chartH}`} style={{width:"100%",height:"auto",overflow:"visible"}}>
+            {/* Grid */}
+            {[0,0.25,0.5,0.75,1].map(t => {
+              const y = pad.t + t * innerH;
+              const val = (yMax - (yMax - yMin)*t).toFixed(1);
+              return (
+                <g key={t}>
+                  <line x1={pad.l} y1={y} x2={pad.l+innerW} y2={y} stroke="rgba(255,255,255,0.05)" strokeWidth="1"/>
+                  <text x={pad.l-4} y={y+4} fill="#4b5563" fontSize="9" fontFamily="Space Mono" textAnchor="end">{val}</text>
+                </g>
+              );
+            })}
+            {/* Line */}
+            {data.length > 1 && (
+              <polyline points={data.map((d,i) => `${pad.l+xScale(i)},${pad.t+yScale(d.weight)}`).join(" ")}
+                fill="none" stroke="#e8ff3e" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round"/>
+            )}
+            {/* Dots + Labels */}
+            {data.map((d,i) => {
+              const cx = pad.l + xScale(i), cy = pad.t + yScale(d.weight);
+              const isMax = d.weight === maxW;
+              return (
+                <g key={i}>
+                  <circle cx={cx} cy={cy} r={isMax?5:3.5} fill={isMax?"#e8ff3e":"#6b7280"} stroke="#0a0a0c" strokeWidth="1.5"/>
+                  {isMax && <text x={cx} y={cy-10} fill="#e8ff3e" fontSize="9" fontFamily="Space Mono" textAnchor="middle">🏆{d.weight}kg</text>}
+                  {/* X axis label: show first, last, and every 2nd */}
+                  {(i===0 || i===data.length-1 || (data.length<=6)) && (
+                    <text x={cx} y={pad.t+innerH+16} fill="#4b5563" fontSize="8" fontFamily="Space Mono" textAnchor="middle"
+                      transform={data.length>4?`rotate(-30,${cx},${pad.t+innerH+16})`:""}>{d.date.split(",")[0]}</text>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+        )}
+      </div>
+
+      {/* Rule */}
+      <div style={{background:"rgba(232,255,62,0.04)",border:"1px solid rgba(232,255,62,0.15)",
+        borderRadius:12,padding:"13px 14px",fontSize:12,color:"#9ca3af",lineHeight:1.8}}>
+        <strong style={{color:"#e8ff3e"}}>📈 The Rule:</strong> Hit the top of your rep range on ALL sets? → Add <strong style={{color:"#f0f0f5"}}>2.5kg (upper)</strong> or <strong style={{color:"#f0f0f5"}}>5kg (lower body)</strong> next session. That's progressive overload.
+      </div>
+    </div>
+  );
+}
+
+/* ─── MOUNT ─── */
+const root = ReactDOM.createRoot(document.getElementById("root"));
+root.render(<App />);
+</script>
+
+<!-- Service Worker for offline support -->
+<script>
+if ("serviceWorker" in navigator) {
+  const sw = `
+    const CACHE = "overload-v1";
+    const ASSETS = [location.href];
+    self.addEventListener("install", e => e.waitUntil(
+      caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting())
+    ));
+    self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
+    self.addEventListener("fetch", e => {
+      e.respondWith(
+        caches.match(e.request).then(r => r || fetch(e.request).then(resp => {
+          if (!resp || resp.status !== 200 || resp.type !== "basic") return resp;
+          const clone = resp.clone();
+          caches.open(CACHE).then(c => c.put(e.request, clone));
+          return resp;
+        }).catch(() => caches.match(e.request)))
+      );
+    });
+  `;
+  const blob = new Blob([sw], {type:"application/javascript"});
+  navigator.serviceWorker.register(URL.createObjectURL(blob)).catch(()=>{});
+}
+</script>
+</body>
+</html>
